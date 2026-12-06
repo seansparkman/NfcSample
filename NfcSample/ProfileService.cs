@@ -1,31 +1,18 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+namespace NfcSample;
 
-namespace NfcSample
+public static class ProfileService
 {
-    public class ProfileService
-    {
-        private static List<Profile> _profiles = new List<Profile>
-        {
-            new Profile { Id = 1, Name = "Yoda", ImageUri = "ms-appx:///Assets/Yoda.png" },
-            new Profile { Id = 2, Name = "Ahsoka Tano", ImageUri = "ms-appx:///Assets/Ahsoka.png" },
-            new Profile { Id = 3, Name = "Obi-Wan Kenobi", ImageUri = "ms-appx:///Assets/Obi-Wan.png" },
-            new Profile { Id = 4, Name = "Luminara Unduli", ImageUri = "ms-appx:///Assets/Luminara.png" },
-            new Profile { Id = 5, Name = "Anakin Skywalker", ImageUri = "ms-appx:///Assets/Anakin.png" },
-            new Profile { Id = 6, Name = "Aayla Secura", ImageUri = "ms-appx:///Assets/Aayla.png" }
-        };
+    private static readonly List<Profile> Profiles =
+    [
+        new(1, "Yoda", "yoda.png"),
+        new(2, "Ahsoka Tano", "ahsoka.png"),
+        new(3, "Obi-Wan Kenobi", "obi_wan.png"),
+        new(4, "Luminara Unduli", "luminara.png"),
+        new(5, "Anakin Skywalker", "anakin.png"),
+        new(6, "Aayla Secura", "aayla.png"),
+    ];
 
-        public static Profile Get(int id)
-        {
-            return _profiles.FirstOrDefault(p => p.Id == id);
-        }
+    public static IReadOnlyList<Profile> GetProfiles() => Profiles;
 
-        public static List<Profile> GetProfiles()
-        {
-            return _profiles;
-        }
-    }
+    public static Profile? Get(int id) => Profiles.FirstOrDefault(p => p.Id == id);
 }

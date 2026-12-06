@@ -1,34 +1,71 @@
-﻿<Page
-    x:Class="NfcSample.MainPage"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:NfcSample"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:NfcSample"
+             x:Class="NfcSample.MainPage"
+             Title="NFC Sample">
 
-    <Grid>
-        <TextBlock x:Name="ProfileName" FontSize="40" Margin="10, 0, 0, 0">Profile Name</TextBlock>
-        <Image x:Name="ProfilePicture" Source="/Assets/Icon.jpg"
-               Width="250" Height="250"
-               Margin="10, 45, 10, 10"
-               VerticalAlignment="Top"></Image>
-        <ComboBox x:Name="ChooseProfile" VerticalAlignment="Bottom"
-                  Margin="10, 0, 10, 50">
-            <ComboBox.ItemTemplate>
-                <DataTemplate >
-                    <StackPanel Orientation="Horizontal">
-                        <Image Source="{Binding ImageUri}"
-                               Width="100" Height="100"
-                               Margin="10, 10, 15, 0"></Image>
-                        <TextBlock Text="{Binding Name}"></TextBlock>
-                    </StackPanel>                    
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12" Padding="16">
+
+        <HorizontalStackLayout Spacing="16">
+            <Image x:Name="ProfilePicture"
+                   Source="unknown_profile.jpg"
+                   WidthRequest="120" HeightRequest="120"
+                   Aspect="AspectFill"
+                   SemanticProperties.Description="No profile yet" />
+            <Label x:Name="ProfileName"
+                   Text="Read a tag to see its profile"
+                   FontSize="24"
+                   VerticalOptions="Center"
+                   LineBreakMode="WordWrap"
+                   MaximumWidthRequest="220"
+                   SemanticProperties.HeadingLevel="Level1" />
+        </HorizontalStackLayout>
+
+        <CollectionView x:Name="ProfileList"
+                        Grid.Row="1"
+                        SelectionMode="Single"
+                        SelectionChanged="OnProfileSelected">
+            <CollectionView.Header>
+                <Label Text="Choose a profile to write to a tag"
+                       FontSize="17" FontAttributes="Bold"
+                       Padding="0,8"
+                       SemanticProperties.HeadingLevel="Level2" />
+            </CollectionView.Header>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="local:Profile">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Padding="4,6">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup Name="CommonStates">
+                                <VisualState Name="Normal" />
+                                <VisualState Name="Selected">
+                                    <VisualState.Setters>
+                                        <Setter Property="BackgroundColor" Value="#D6E6F2" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Image Source="{Binding Image}" WidthRequest="56" HeightRequest="56" Aspect="AspectFill" />
+                        <Label Grid.Column="1" Text="{Binding Name}" FontSize="18" VerticalOptions="Center" />
+                    </Grid>
                 </DataTemplate>
-            </ComboBox.ItemTemplate>
-        </ComboBox>
-        <Button x:Name="WriteTag" HorizontalAlignment="Center"
-                VerticalAlignment="Bottom"
-                IsEnabled="False" Click="WriteTag_Click">Write NFC Tag</Button>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <Label x:Name="StatusLabel"
+               Grid.Row="2"
+               FontSize="15"
+               TextColor="#33414E"
+               IsVisible="False" />
+
+        <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Button Text="Read tag" Clicked="OnReadClicked" />
+            <Button x:Name="WriteButton"
+                    Grid.Column="1"
+                    Text="Write tag"
+                    IsEnabled="False"
+                    Clicked="OnWriteClicked"
+                    SemanticProperties.Hint="Writes the chosen profile to a tag" />
+        </Grid>
     </Grid>
-</Page>
+</ContentPage>

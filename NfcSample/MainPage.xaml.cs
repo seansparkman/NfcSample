@@ -1,130 +1,189 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Windows.Foundation;
-using Windows.Foundation.Collections;
-using Windows.Networking.Proximity;
-using Windows.UI.Core;
-using Windows.UI.Popups;
-using Windows.UI.Xaml;
-using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Controls.Primitives;
-using Windows.UI.Xaml.Data;
-using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
-using Windows.UI.Xaml.Media.Imaging;
-using Windows.UI.Xaml.Navigation;
+using Plugin.NFC;
 
-// The Blank Page item template is documented at http://go.microsoft.com/fwlink/?LinkId=391641
+namespace NfcSample;
 
-namespace NfcSample
+public partial class MainPage : ContentPage
 {
-    /// <summary>
-    /// An empty page that can be used on its own or navigated to within a Frame.
-    /// </summary>
-    public sealed partial class MainPage : Page
+    private readonly INFC _nfc;
+    private Profile? _selected;
+
+    public MainPage(INFC nfc)
     {
-        long subscribedMessageId;
-        long detectWriteableTagId;
+        InitializeComponent();
+        _nfc = nfc;
+        ProfileList.ItemsSource = ProfileService.GetProfiles();
+    }
 
-        public MainPage()
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+
+        _nfc.OnMessageReceived += OnMessageReceived;
+        _nfc.OnTagDiscovered += OnTagDiscovered;
+        _nfc.OnMessagePublished += OnMessagePublished;
+        _nfc.OniOSReadingSessionCancelled += OnSessionCancelled;
+        LaunchedProfile.Requested += ShowProfile;
+
+        // A tag may have launched the app before this page was on screen (Android)
+        if (LaunchedProfile.TakePending() is int id)
+            ShowProfile(id);
+    }
+
+    protected override void OnDisappearing()
+    {
+        StopNfc();
+
+        _nfc.OnMessageReceived -= OnMessageReceived;
+        _nfc.OnTagDiscovered -= OnTagDiscovered;
+        _nfc.OnMessagePublished -= OnMessagePublished;
+        _nfc.OniOSReadingSessionCancelled -= OnSessionCancelled;
+        LaunchedProfile.Requested -= ShowProfile;
+
+        base.OnDisappearing();
+    }
+
+    private void OnProfileSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        _selected = e.CurrentSelection.FirstOrDefault() as Profile;
+        WriteButton.IsEnabled = _selected is not null;
+    }
+
+    // Reading and writing are started from a button, because on iOS
+    // the NFC session has to come from a user action
+    private void OnReadClicked(object? sender, EventArgs e)
+    {
+        if (!NfcReady())
+            return;
+
+        StopNfc();
+        _nfc.StartListening();
+        ShowStatus("Hold the top of your phone near a tag.");
+    }
+
+    private void OnWriteClicked(object? sender, EventArgs e)
+    {
+        if (_selected is null || !NfcReady())
+            return;
+
+        if (!_nfc.IsWritingTagSupported)
         {
-            this.InitializeComponent();
-
-            this.NavigationCacheMode = NavigationCacheMode.Required;
+            ShowStatus("This device can read tags but can't write them.");
+            return;
         }
 
-        /// <summary>
-        /// Invoked when this page is about to be displayed in a Frame.
-        /// </summary>
-        /// <param name="e">Event data that describes how this page was reached.
-        /// This parameter is typically used to configure the page.</param>
-        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        StopNfc();
+
+        // On Android a tag is only seen while listening. On iOS, StartPublishing opens its own session.
+        if (DeviceInfo.Platform == DevicePlatform.Android)
+            _nfc.StartListening();
+
+        _nfc.StartPublishing();
+        ShowStatus($"Hold your phone near a tag to write {_selected.Name}.");
+    }
+
+    private void OnMessageReceived(ITagInfo tagInfo)
+    {
+        var payload = tagInfo.IsEmpty
+            ? null
+            : tagInfo.Records.FirstOrDefault(r => r.TypeFormat == NFCNdefTypeFormat.Mime && r.MimeType == ProfileTag.MimeType)?.Message;
+
+        MainThread.BeginInvokeOnMainThread(() =>
         {
-            if (!string.IsNullOrEmpty((string)e.Parameter))
-            {
-                // parsing the query string, not pretty stuff
-                var parameters = ((string)e.Parameter).Split('&');
-                var profileId = parameters.FirstOrDefault(p => p.StartsWith("ProfileId"));
-                var id = int.Parse(profileId.Split('=')[1]);
+            StopNfc();
 
-                var profile = ProfileService.Get(id);
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
-                {
-                    ProfileName.Text = profile.Name;
-
-                    var image = new BitmapImage();
-                    image.UriSource = new Uri(profile.ImageUri);
-                    ProfilePicture.Source = image;
-                });
-            }
-
-            ChooseProfile.ItemsSource = ProfileService.GetProfiles();
-
-            var device = ProximityDevice.GetDefault();
-            if (device != null)
-            {
-                 // Protocol:  Select which type of NFC Message you wish to receive
-                // Handler:  Event handler that is trigger when an NFC Tag is detected of the protocol specified
-                subscribedMessageId = device.SubscribeForMessage("Windows.SampleMessage", MessageReceivedHandler);
-
-                // Listen for a writable tag.  This protocol is only available for listening.
-                detectWriteableTagId = device.SubscribeForMessage("WriteableTag", WritableTagDetectedHandler);
-            }
+            if (ProfileTag.TryReadProfileId(payload, out var id))
+                ShowProfile(id);
+            else if (tagInfo.IsEmpty)
+                ShowStatus("That tag is empty. Choose a profile and write it to the tag.");
             else
+                ShowStatus("That tag wasn't written by this app.");
+        });
+    }
+
+    private void OnTagDiscovered(ITagInfo tagInfo, bool format)
+    {
+        if (_selected is null)
+            return;
+
+        if (!tagInfo.IsWritable)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
             {
-                var dialog = new MessageDialog("Sorry, your device does not have NFC, or it is disabled.");
-                await dialog.ShowAsync();
-            }
+                StopNfc();
+                ShowStatus("That tag is read-only.");
+            });
+            return;
         }
 
-        private async void MessageReceivedHandler(ProximityDevice device, ProximityMessage message)
+        try
         {
-            device.StopSubscribingForMessage(subscribedMessageId);
-
-            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+            tagInfo.Records = [ProfileTag.CreateRecord(_selected)];
+            _nfc.PublishMessage(tagInfo);
+        }
+        catch (Exception ex)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
             {
-                // Data:  byte array stored in the NFC tag
-                var dialog = new MessageDialog("NFC Data: " + message.DataAsString);
-                await dialog.ShowAsync();
+                StopNfc();
+                ShowStatus($"Couldn't write the tag: {ex.Message}");
             });
         }
+    }
 
-        private async void WritableTagDetectedHandler(ProximityDevice device, ProximityMessage message)
+    private void OnMessagePublished(ITagInfo tagInfo)
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
         {
-            device.StopSubscribingForMessage(detectWriteableTagId);
+            StopNfc();
+            ShowStatus($"Wrote {_selected?.Name} to the tag.");
+        });
+    }
 
-            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
-            {
-                WriteTag.IsEnabled = true;
-            });
+    private void OnSessionCancelled(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(() => ShowStatus("Scanning cancelled."));
+
+    private void ShowProfile(int id)
+    {
+        var profile = ProfileService.Get(id);
+        if (profile is null)
+        {
+            ShowStatus($"The tag has profile {id}, which this app doesn't know.");
+            return;
         }
 
-        private async void WriteTag_Click(object sender, RoutedEventArgs e)
+        ProfileName.Text = profile.Name;
+        ProfilePicture.Source = profile.Image;
+        SemanticProperties.SetDescription(ProfilePicture, profile.Name);
+        ShowStatus($"Read {profile.Name} from the tag.");
+    }
+
+    private bool NfcReady()
+    {
+        if (!CrossNFC.IsSupported || !_nfc.IsAvailable)
         {
-            var profile = ChooseProfile.SelectedItem as Profile;
-            if (profile != null)
-            {
-                var device = ProximityDevice.GetDefault();
-
-                var url = System.Text.Encoding.Unicode.GetBytes("Page=Profile&ProfileId=" + profile.Id + "\tWindowsPhone\t{81238de8-a99f-453b-9ed4-b83f96fbc5c0}");
-
-                // Windows protocol is used to write a custom type to write binary data.  It encapsulates NDEF manipulations.  
-                device.PublishBinaryMessage("LaunchApp:WriteTag", url.AsBuffer(), MessageWritenHandler);
-            }
-            else
-            {
-                var dialog = new MessageDialog("Please choose a profile.");
-                await dialog.ShowAsync();
-            }
+            ShowStatus("This device doesn't have NFC.");
+            return false;
         }
 
-        private async void MessageWritenHandler(ProximityDevice device, long messageId)
+        if (!_nfc.IsEnabled)
         {
-            
+            ShowStatus("NFC is turned off. Turn it on in Settings, then try again.");
+            return false;
         }
+
+        return true;
+    }
+
+    private void StopNfc()
+    {
+        _nfc.StopPublishing();
+        _nfc.StopListening();
+    }
+
+    private void ShowStatus(string message)
+    {
+        StatusLabel.Text = message;
+        StatusLabel.IsVisible = true;
+        SemanticScreenReader.Default.Announce(message);
     }
 }
